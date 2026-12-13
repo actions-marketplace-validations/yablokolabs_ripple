@@ -1,0 +1,33 @@
+name: GitHub Action
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Brief the last change
+        id: ripple
+        uses: ./
+        with:
+          base: HEAD~1
+          comment: "false"
+
+      - name: Verify report
+        run: |
+          set -euo pipefail
+          test -s "${{ steps.ripple.outputs.report }}"
+          node -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))' \
+            "${{ steps.ripple.outputs.json }}"
+          head -20 "${{ steps.ripple.outputs.report }}"

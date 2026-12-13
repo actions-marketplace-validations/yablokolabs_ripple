@@ -1,6 +1,6 @@
 {
   "name": "ripple-relate",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Before an agent edits a file, ask the git-history graph what usually changes with it. Embedded Relate graph, no server, no API keys.",
   "type": "module",
   "license": "MIT",

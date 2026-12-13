@@ -65,6 +65,28 @@ node dist/ripple.mjs brief src/server.ts --db my-repo.rl
 
 To rebuild `dist/` from `src/`: `bun run build`.
 
+### Use it in GitHub Actions
+
+```yaml
+name: Change impact
+on: [pull_request]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  ripple:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: yablokolabs/ripple@v0.2.0
+```
+
+The action ingests the repository's history, briefs every file the pull request changes, writes `ripple-report.md` and `ripple-report.json`, and posts the report as a PR comment. Set `comment: "false"` to skip the comment, or `base` to choose the ref it diffs against. `fetch-depth: 0` is required so the graph sees the full history.
+
 ### Use it from a coding agent
 
 `.claude/skills/ripple/SKILL.md` tells an agent to run `ripple brief <file>` before it edits. Any agent that can run a shell command can use the same command, because the output is JSON and errors are JSON with exit codes (3 means the file is not in the graph).

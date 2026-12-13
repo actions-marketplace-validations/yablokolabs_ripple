@@ -1,0 +1,109 @@
+name: Ripple Change Impact
+description: Map changed files to the files, tests and owners that usually change with them, from git history
+author: Yabloko Labs
+
+branding:
+  icon: share-2
+  color: blue
+
+inputs:
+  base:
+    description: Git ref to diff against (defaults to the pull request base, otherwise HEAD~1)
+    required: false
+    default: ""
+  db:
+    description: Path for the git-history graph
+    required: false
+    default: ripple.rl
+  max-files:
+    description: Maximum number of changed files to brief
+    required: false
+    default: "25"
+  comment:
+    description: Post the report as a pull request comment
+    required: false
+    default: "true"
+  github-token:
+    description: Token used to comment on pull requests
+    required: false
+    default: ${{ github.token }}
+
+outputs:
+  report:
+    description: Path to the Markdown change-impact report
+    value: ${{ steps.report.outputs.report }}
+  json:
+    description: Path to the JSON change-impact summary
+    value: ${{ steps.report.outputs.json }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install Ripple
+      shell: bash
+      env:
+        NPM_CONFIG_AUDIT: "false"
+        NPM_CONFIG_FUND: "false"
+        NPM_CONFIG_UPDATE_NOTIFIER: "false"
+      run: npm install --omit=dev --prefix "$GITHUB_ACTION_PATH"
+
+    - name: Fetch full history
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ -f .git/shallow ]; then
+          git fetch --unshallow --quiet
+        fi
+
+    - name: Build history graph
+      shell: bash
+      env:
+        DB: ${{ inputs.db }}
+      run: |
+        set -euo pipefail
+        node "$GITHUB_ACTION_PATH/dist/ripple.mjs" ingest "$GITHUB_WORKSPACE" \
+          --db "$DB" --name "$GITHUB_REPOSITORY"
+
+    - name: Build change-impact report
+      id: report
+      shell: bash
+      env:
+        BASE_INPUT: ${{ inputs.base }}
+        PR_BASE: ${{ github.event.pull_request.base.sha }}
+        DB: ${{ inputs.db }}
+        MAX_FILES: ${{ inputs.max-files }}
+        REPORT: ripple-report.md
+        SUMMARY: ripple-report.json
+      run: |
+        set -euo pipefail
+        base="$BASE_INPUT"
+        if [ -z "$base" ]; then
+          if [ -n "$PR_BASE" ]; then
+            base="$PR_BASE"
+          else
+            base="HEAD~1"
+          fi
+        fi
+
+        changed=$(git diff --name-only --diff-filter=ACMRT "$base"...HEAD | head -n "$MAX_FILES")
+        printf '%s\n' "$changed" | node "$GITHUB_ACTION_PATH/scripts/action-report.mjs" \
+          --cli "$GITHUB_ACTION_PATH/dist/ripple.mjs" \
+          --db "$DB" \
+          --report "$REPORT" \
+          --json "$SUMMARY"
+
+        echo "report=$REPORT" >> "$GITHUB_OUTPUT"
+        echo "json=$SUMMARY" >> "$GITHUB_OUTPUT"
+        {
+          echo "### Ripple change impact"
+          cat "$REPORT"
+        } >> "$GITHUB_STEP_SUMMARY"
+
+    - name: Comment on pull request
+      if: ${{ inputs.comment == 'true' && github.event.pull_request.number != '' }}
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        PR_NUMBER: ${{ github.event.pull_request.number }}
+        REPORT: ${{ steps.report.outputs.report }}
+      run: gh pr comment "$PR_NUMBER" --body-file "$REPORT"
